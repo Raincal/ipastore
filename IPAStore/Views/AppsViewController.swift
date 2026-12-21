@@ -7,10 +7,14 @@ final class AppsViewController: UIViewController {
     private let sourceURL: URL
     private let sourceName: String
 
+    private var allApps: [StoreApp] = []
     private var apps: [StoreApp] = []
+    private var searchText = ""
     private var iconLoadTasks: [IndexPath: Task<Void, Never>] = [:]
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+
+    private let searchController = UISearchController(searchResultsController: nil)
 
     private let emptyLabel: UILabel = {
         let label = UILabel()
@@ -36,6 +40,7 @@ final class AppsViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
         setupTableView()
+        setupSearch()
         setupEmptyLabel()
         reloadFromStore()
     }
@@ -63,6 +68,15 @@ final class AppsViewController: UIViewController {
         ])
     }
 
+    private func setupSearch() {
+        searchController.obscuresBackgroundDuringPresentation = false
+        searchController.searchBar.placeholder = "搜索应用名称、开发者或 Bundle ID"
+        searchController.searchResultsUpdater = self
+        navigationItem.searchController = searchController
+        navigationItem.hidesSearchBarWhenScrolling = false
+        definesPresentationContext = true
+    }
+
     private func setupEmptyLabel() {
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(emptyLabel)
@@ -83,9 +97,24 @@ final class AppsViewController: UIViewController {
             return
         }
         title = stored.name
-        apps = SourceStore.shared.apps(for: stored)
-        emptyLabel.isHidden = !apps.isEmpty
-        tableView.isHidden = apps.isEmpty
+        allApps = SourceStore.shared.apps(for: stored)
+        applyFilter()
+    }
+
+    private func applyFilter() {
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if keyword.isEmpty {
+            apps = allApps
+        } else {
+            apps = allApps.filter { app in
+                [app.name, app.developerName, app.subtitle, app.bundleIdentifier]
+                    .contains { $0?.localizedCaseInsensitiveContains(keyword) == true }
+            }
+        }
+        // 仅在订阅源本身无应用时显示空状态; 搜索无结果时保留搜索栏与空列表。
+        emptyLabel.isHidden = !allApps.isEmpty
+        tableView.isHidden = allApps.isEmpty
+        cancelAllIconTasks()
         tableView.reloadData()
     }
 
@@ -133,5 +162,17 @@ extension AppsViewController: UITableViewDataSource, UITableViewDelegate {
         let app = apps[indexPath.row]
         let detailViewController = AppDetailViewController(app: app, sourceName: sourceName)
         navigationController?.pushViewController(detailViewController, animated: true)
+    }
+}
+
+// MARK: - UISearchResultsUpdating
+
+extension AppsViewController: UISearchResultsUpdating {
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let text = searchController.searchBar.text ?? ""
+        guard text != searchText else { return }
+        searchText = text
+        applyFilter()
     }
 }
